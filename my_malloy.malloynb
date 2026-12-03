@@ -1,0 +1,475 @@
+>>>markdown
+Brooklyn Patrick
+
+MSBA 604 - Malloy Assignment 6
+
+12/8/2026
+>>>markdown
+Parquet URL on Hugging Face: https://huggingface.co/datasets/bpatrick/olympics/resolve/main/my_data_zstd.parquet
+
+One row represents an Olympic athlete and their event result.
+Number of rows: 271,116
+Dates: Athens 1896 to Rio 2016.
+
+CSV Size: 35.9 MB
+Parquet ZSTD Size: 3.5 MB
+>>>malloy
+##! experimental.access_modifiers
+
+// I used /docs because the file was large and I figured it would be faster than having to load it from hugging face. 
+source: olympians_raw is duckdb.table('my-dashboard/docs/my_data_scored.parquet') 
+>>>markdown
+Before Refactoring:
+>>>malloy
+// Query 1: How many athletes participated in each Olympic event in the dataset?
+run: olympians_raw -> {
+    group_by: _event
+    aggregate:
+        athlete_count is count(id)
+    limit: 10
+}
+>>>malloy
+// Query 2: How many medals were awarded in each Olympic event?
+run: olympians_raw -> {
+    group_by: _event
+    aggregate:
+        medals is count() { where: medal != 'NA' }
+    limit: 10
+}
+>>>malloy
+// Query 3: How many gold, silver, and bronze medals were awarded in each Olympic event?
+run: olympians_raw -> {
+    group_by: _event
+    aggregate:
+        gold_medals is count() { where: medal = 'Gold' }
+        silver_medals is count() { where: medal = 'Silver' }
+        bronze_medals is count() { where: medal = 'Bronze' }
+    limit: 10
+}
+>>>malloy
+// Query 4: How many athletes participated in each Olympic event in the dataset, broken down by year?
+run: olympians_raw -> {
+    group_by: _event, _year
+    aggregate:
+        athlete_count is count(id)
+    limit: 10
+}
+>>>markdown
+## Repeated Expressions
+
+| Expression | Kind | How many times typed |
+|---|---|---|
+| count() | aggregate | 6 (used on medals and athelte_id) |
+| medals is count() { where: medal != 'NA' } | aggregate | 1 |
+>>>markdown
+## Refactor the measures (at least 4)
+
+Create a source that extends your table with at least 4 measures. Include:
+
+- at least one filtered measure (count() { where: … } or x.sum() { where: … })
+- at least one measure built from other measures (a ratio, like pct_late is late_flight_count / flight_count)
+- a format tag where it helps (# percent, # currency, # number="#,##0")
+>>>malloy
+source:  olympians_v1 is duckdb.table('https://huggingface.co/datasets/bpatrick/olympics/resolve/main/my_data_zstd.parquet')  extend {
+    measure: 
+        athlete_count is count(id)
+        medals is count() { where: medal != 'NA' }
+        gold_medals is count() { where: medal = 'Gold' }
+        silver_medals is count() { where: medal = 'Silver' }
+        bronze_medals is count() { where: medal = 'Bronze' }
+        # percent        
+        gold_percentage is (gold_medals / medals) 
+
+}
+>>>malloy
+run: olympians_v1 -> {
+    group_by: _event
+    aggregate:
+        gold_percentage
+    order_by: gold_percentage asc
+    having: medals > 0
+    limit: 10
+}
+>>>malloy
+// Rerunning the query with the new measure, to ensure the same results. 
+
+run: olympians_v1 -> {
+    group_by: _event
+    aggregate:
+        gold_medals 
+        silver_medals 
+        bronze_medals 
+    LIMIT: 10
+}
+>>>markdown
+## Refactor the dimensions (at least 3)
+
+Add at least 3 dimensions. Include:
+
+- at least one boolean named is_… (look for a test hiding inside one of your filtered measures, then update that measure to use it)
+- at least one bucket or category made with pick (or a cleaned-up or combined text column)
+- a rename: for any cryptic column name, and a primary_key: if your table has one
+
+Re-run another "before" query using the dimensions, and confirm the numbers again.
+>>>malloy
+source:  olympians_v2 is duckdb.table('https://huggingface.co/datasets/bpatrick/olympics/resolve/main/my_data_zstd.parquet')  extend {
+    rename: 
+        athlete_name is _name
+        game_year is _year
+        olympic_event is _event
+        country_code is noc
+    measure: 
+        athlete_count is count(id)
+        medals is count() { where: medal != 'NA' }
+        gold_medals is count() { where: medal = 'Gold' }
+        silver_medals is count() { where: medal = 'Silver' }
+        bronze_medals is count() { where: medal = 'Bronze' }
+        # percent
+        gold_percentage is (gold_medals / medals)
+    dimension:
+        // boolean expressions
+        is_medalist is medal != 'NA'
+        is_gold is medal = 'Gold'
+
+        // combined text column: one unique key per athlete, event, and games
+        row_key is concat(id::string, '-', olympic_event, '-', games)
+
+        // bucket made with pick
+        medal_status is pick 'Medalist' when medal != 'NA' else 'No medal'
+}
+>>>malloy
+// Rerunning a before query to validate results:
+
+run: olympians_v2 -> {
+    group_by: olympic_event
+    aggregate: athlete_count
+    limit: 10
+}
+>>>markdown
+## Refactor the views (at least 4)
+
+Add at least 4 views to the source. Keep each one small: one group_by, a few measures, a sort, and a limit if it needs one. Put a chart tag on the views where a chart makes sense (# bar_chart, # line_chart). At least 3 of your views must have a chart tag. Use your measures and dimensions inside the views, not raw expressions.
+
+>>>malloy
+source: olympians_v3 is olympians_v2 extend {
+    # bar_chart
+    view: by_sport is {
+     group_by: sport
+    aggregate: athlete_count
+    order_by: athlete_count desc
+    limit: 10
+    }
+
+    # line_chart
+    view: by_year is {
+        group_by: game_year
+        aggregate: medals
+        order_by: game_year asc
+    }
+
+    # bar_chart
+    view: top_athletes is {
+        group_by: athlete_name
+        aggregate: medals
+        order_by: medals desc
+        limit: 10
+    }
+
+    view: medal_distribution is {
+        group_by: medal_status
+        aggregate: athlete_count
+    }
+}
+>>>malloy
+// running a view to validate results:
+
+run: olympians_v3 -> by_sport
+>>>markdown
+## Nest your views (at least 4 nested queries)
+
+Write at least 4 queries that nest: your views. Each one must include at least one charted view, so your results show visualizations, not just tables. Across your four queries, include:
+
+- a profile: group_by a category, show a few measures, and nest two of your views (like the airline profile in Example 1)
+- a refined view inside a nest: nest: name is my_view + { where: … } or + { limit: 3 } (Example 2)
+- a dashboard: # dashboard with your key measures as KPI cards and at least three nested views as chart tiles (Example 3)
+- a view that nests other views, saved in your source and then run with a filter (Example 4)
+>>>malloy
+// profile 
+
+run: olympians_v3 -> {
+    group_by: team
+    aggregate: athlete_count, medals
+    nest: by_sport, by_year
+    limit: 5
+}
+
+// this shows the top 5 teams with the most athletes and medals, along with nested views showing the breakdown of athletes by sport and medals by year for each team.
+>>>malloy
+// refined view inside nest
+
+run: olympians_v3 -> {
+    where: team = 'United States' | 'China' | 'Russia', game_year >= 2000
+    group_by: team
+    aggregate: medals, gold_percentage
+    nest: 
+        top_athletes  + {limit: 3}
+}
+
+// This shows the medal counts and gold medal percentages for the United States, China, and Russia from 2000 onwards, along with the top 3 athletes for each tea throughout the years. 
+>>>malloy
+// Dashboard 
+
+# dashboard
+run: olympians_v3 -> {
+    aggregate: athlete_count, medals, gold_percentage
+    nest: by_sport, by_year, top_athletes, medal_distribution
+}
+
+// This dashboard provides an overview of the total athlete count, total medals, and gold medal percentage, 
+// along with nested views showing the breakdown of athletes by sport, medals by year, top athletes, and medal distribution.
+>>>malloy
+// View that nests other views
+
+source: olympians_v4 is olympians_v3 extend {
+    # dashboard
+    view: nested_view is {
+        group_by: team
+        aggregate: athlete_count, medals
+        nest: by_sport, by_year, top_athletes
+    }
+}
+
+run: olympians_v4 -> nested_view + {where: team = 'United States' AND game_year >= 2000}
+
+// This shows the nested view for the United States from 2000 onwards, including the breakdown of athletes by sport, medals by year, and top athletes for the team.
+>>>markdown
+## Explore your data further
+>>>markdown
+Question 1: In 1980, which team had the largest share of gold medals, and what percentage of all their medals were gold?
+
+After: I was surprised that some teams, like Australia only earned gold medals, so their percentage was 100%.
+>>>malloy
+run: olympians_v4 -> {
+    where: game_year = 1896
+    group_by: team
+    aggregate: gold_medals, silver_medals, bronze_medals, gold_percentage
+    order_by: gold_medals desc
+    limit: 10
+}
+>>>markdown
+Question 2: What sports have earned the largest share of medals for the United States?
+
+After: I wasn't surprised that track and field and swimming have earned the most medals. There are so many events within those sports, it would be hard to compare it to team sports such as basketball and ice hockey. 
+
+>>>malloy
+source: olympians_v5 is olympians_v4 extend {
+      measure: share_of_medals is medals / all(medals)
+
+}
+run: olympians_v5 -> {
+  where: team = 'United States'
+  group_by: sport
+  aggregate:
+    medals
+    # percent
+    share_of_medals
+  order_by: medals desc
+  limit: 10
+}
+>>>markdown
+Question 3:How has the split between men's and women's medals changed across years?
+
+After: The womens share at the start of the dataset was even smaller than i imagined, 0% in 1896, they must not have been competing yet. This percentage slowly increases with time. But once we get to 2000 and up it is at least 40%, but still never 50%. Maybe it is now with the games competed after 2016.
+>>>malloy
+source: olympians_v6 is olympians_v5 extend {
+    measure:
+        men_medals is medals { where: sex = 'M' }
+        women_medals is medals { where: sex = 'F' }
+        # percent
+        women_share is women_medals / medals
+}
+run: olympians_v6 -> {
+  group_by: game_year
+  aggregate:
+    men_medals 
+    women_medals 
+    women_share 
+  order_by: game_year 
+  
+}
+>>>markdown
+## Step 2 (improved): analytical models and semantic model
+Track B: a coach decides which athlete entries to prioritize for extra support, comparing Model A (sport-level baseline) vs. Model B (team-by-sport score) using precision, recall and lift. Models are built from Games before 2000 and evaluated on 2000-2016.
+>>>markdown
+## 2b. Find the numbers people will ask about (including ≥ 3 model performance metrics)
+
+| Question                                         | Measure                       | Definition, including the catch                                                                                                                                                                                                            |
+| ------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| How often does an entry end in a medal?          | `medal_rate`                  | Entries with a medal ÷ all test-set entries. Counts entries, not medals awarded, so a relay medal counts once per athlete. If "no medal" is stored as the string "NA" rather than null, test for that too, or every row counts as a medal. |
+| How many entries is the evaluation based on?     | `n_entries`                   | Count of all test-set entries in the current filter slice. Helps viewers understand how many observations support each metric.                                                                                                             |
+| How reliable is Model A?                         | `a_precision`                 | Entries flagged by Model A that won a medal ÷ all entries flagged by Model A. If nothing is flagged in the slice, show blank rather than 0%.                                                                                               |
+| How many medals does Model A catch?              | `a_recall`                    | Entries flagged by Model A that won a medal ÷ all entries that won a medal. Blank if the slice has no medals.                                                                                                                              |
+| How reliable is Model B at the chosen threshold? | `b_precision`                 | Entries where `score_b` is at or above the selected threshold and that won a medal ÷ all entries at or above the threshold. Blank if nothing is flagged.                                                                                   |
+| How many medals does Model B catch?              | `b_recall`                    | Entries at or above the threshold that won a medal ÷ all entries that won a medal. Uses the same denominator as `a_recall`. Blank if the slice has no medals.                                                                              |
+| Does each model beat guessing?                   | `a_lift`, `b_lift`            | Model precision ÷ `medal_rate`. A lift of 1.0 means no better than the overall medal rate; 2.0 means flagged entries medal twice as often as the average entry. Blank if precision is blank.                                               |
+| How much does Model B improve on Model A?        | `precision_gap`, `recall_gap` | Model B's metric minus Model A's metric, expressed in percentage points. Positive precision with negative recall indicates a trade-off. Blank if either input is blank.                                                                    |
+| How many medals were earned?                     | `medals`                      | Count of entries where `medal` is not equal to `'NA'`. If missing values are also represented as null, account for those separately.                                                                                                       |
+>>>markdown
+## 2c and 2d. Hide the raw columns with access modifiers & Write the definitions down where the AI reads them
+>>>malloy
+##" Olympic athlete-event results from Athens 1896 to Rio 2016, plus two medal-contender rules (Model A and Model B) that are evaluated on the 2000-2016 Games.
+
+// path is relative to this notebook; change it if your notebook is not next to the docs folder
+source: olympians_table is duckdb.table('my-dashboard/docs/my_data_scored.parquet')
+
+#" Raw Olympics table with the cryptic column names renamed.
+source: olympians_clean is olympians_table extend {
+  rename:
+    athlete_name is _name
+    game_year is _year
+    olympic_event is _event
+    country_code is noc
+}
+
+#" One row per athlete per event per Games: medals and participation, and how well two contender-flag rules predict medals.
+#(agent) Always query the olympians source. Never define a new source on the parquet file, never redefine won_medal, and never use pred_a, pred_b, score_b or is_test directly; use the a_ and b_ measures and is_evaluation_game instead.
+#(agent) One row is one athlete's result in one event, so team events produce one row per team member. Counts are entries, not medals awarded to nations.
+#(agent) Medalist means Gold, Silver or Bronze. No medal is stored as the text 'NA' (never null). Always use medals, is_medalist or medal_status; never compare the medal column yourself.
+#(agent) Model A flags entries in the 10 sports with the highest medal rate before 2000. Model B flags entries whose team-by-sport medal score is 0.25 or higher. Both were built only from Games before 2000.
+#(agent) For model questions use the a_ and b_ measures (precision, recall, lift). They already limit to Games from 2000 on; never compute your own accuracy, precision or recall.
+source: olympians is olympians_clean include {
+  public: *
+  internal: medal, won_medal, is_test, pred_a, score_b, pred_b
+} extend {
+
+  // ---------- dimensions ----------
+  #" True when the entry won a Gold, Silver or Bronze medal (no medal is stored as 'NA').
+  public dimension: is_medalist is medal != 'NA'
+  #" True when the entry won a Gold medal.
+  public dimension: is_gold is medal = 'Gold'
+  #" Medalist or No medal, for splitting counts.
+  public dimension: medal_status is pick 'Medalist' when is_medalist else 'No medal'
+  #" True for Games from 2000 on (the evaluation set); the flag rules were built only from earlier Games.
+  public dimension: is_evaluation_game is is_test = 1
+  #" True when Model A flags the entry: its sport is one of the 10 sports with the highest medal rate before 2000.
+  public dimension: flag_a is pred_a = 1
+  #" True when Model B flags the entry: its team-by-sport medal score is 0.25 or higher.
+  public dimension: flag_b is score_b >= 0.25
+
+  // ---------- general measures (all Games) ----------
+  #" Number of athlete-event entries (rows); one athlete can appear in several events.
+  public measure: athlete_count is count(id)
+  #" Entries that won any medal.
+  public measure: medals is count() { where: is_medalist }
+  #" Entries that won Gold.
+  public measure: gold_medals is count() { where: medal = 'Gold' }
+  #" Entries that won Silver.
+  public measure: silver_medals is count() { where: medal = 'Silver' }
+  #" Entries that won Bronze.
+  public measure: bronze_medals is count() { where: medal = 'Bronze' }
+  #" Gold medals divided by all medals; blank when there are no medals.
+  # percent
+  public measure: gold_percentage is gold_medals / medals
+  #" This group's medals divided by medals in the whole current result.
+  # percent
+  public measure: share_of_medals is medals / all(medals)
+  #" Medals won by male athletes.
+  public measure: men_medals is medals { where: sex = 'M' }
+  #" Medals won by female athletes.
+  public measure: women_medals is medals { where: sex = 'F' }
+  #" Women's medals divided by all medals.
+  # percent
+  public measure: women_share is women_medals / medals
+
+  // ---------- model evaluation measures (Games 2000 and later only) ----------
+  #" Entries from Games 2000 and later: the evaluation set every model measure below is based on. Small values mean unreliable ratios.
+  # number="#,##0"
+  public measure: n_entries is count() { where: is_evaluation_game }
+  #" Evaluation entries that won a medal.
+  public measure: eval_medals is count() { where: is_evaluation_game and is_medalist }
+  #" Base rate: evaluation entries that won a medal divided by all evaluation entries. Counts entries, so a team medal counts once per athlete.
+  # percent
+  public measure: medal_rate is eval_medals / n_entries
+
+  #" Evaluation entries flagged by Model A (sport is in the top 10 by pre-2000 medal rate).
+  public measure: a_flagged is count() { where: is_evaluation_game and flag_a }
+  #" Flagged by Model A and actually won a medal.
+  public measure: a_hits is count() { where: is_evaluation_game and flag_a and is_medalist }
+  #" Model A precision: flagged entries that won a medal divided by all entries Model A flagged; blank if nothing is flagged.
+  # percent
+  public measure: a_precision is a_hits / a_flagged
+  #" Model A recall: medalists Model A flagged divided by all evaluation medalists; blank if there are no medalists.
+  # percent
+  public measure: a_recall is a_hits / eval_medals
+  #" Model A lift: precision divided by the base rate. 1.0 means no better than flagging at random.
+  # number="0.00"
+  public measure: a_lift is a_precision / medal_rate
+
+  #" Evaluation entries flagged by Model B (team-by-sport medal score at or above 0.25).
+  public measure: b_flagged is count() { where: is_evaluation_game and flag_b }
+  #" Flagged by Model B and actually won a medal.
+  public measure: b_hits is count() { where: is_evaluation_game and flag_b and is_medalist }
+  #" Model B precision: flagged entries that won a medal divided by all entries Model B flagged; blank if nothing is flagged.
+  # percent
+  public measure: b_precision is b_hits / b_flagged
+  #" Model B recall: medalists Model B flagged divided by all evaluation medalists; blank if there are no medalists.
+  # percent
+  public measure: b_recall is b_hits / eval_medals
+  #" Model B lift: precision divided by the base rate. 1.0 means no better than flagging at random.
+  # number="0.00"
+  public measure: b_lift is b_precision / medal_rate
+
+  #" Model B precision minus Model A precision (positive means B is more reliable); blank if either is blank.
+  # percent
+  public measure: precision_gap is b_precision - a_precision
+  #" Model B recall minus Model A recall (positive means B catches more medalists); blank if either is blank.
+  # percent
+  public measure: recall_gap is b_recall - a_recall
+
+  // ---------- views ----------
+  #" Ten sports with the most entries.
+  # bar_chart
+  public view: by_sport is {
+    group_by: sport
+    aggregate: athlete_count
+    order_by: athlete_count desc
+    limit: 10
+  }
+
+  #" Medals won in each Games year.
+  # line_chart
+  public view: by_year is {
+    group_by: game_year
+    aggregate: medals
+    order_by: game_year asc
+  }
+
+  #" Ten athletes with the most medals.
+  # bar_chart
+  public view: top_athletes is {
+    group_by: athlete_name
+    aggregate: medals
+    order_by: medals desc
+    limit: 10
+  }
+
+  #" Entries split into Medalist and No medal.
+  public view: medal_distribution is {
+    group_by: medal_status
+    aggregate: athlete_count
+  }
+
+  #" Model A versus Model B on the evaluation Games: sample size, precision, recall and lift.
+  public view: model_scorecard is {
+    aggregate: n_entries, medal_rate, a_precision, b_precision, a_recall, b_recall, a_lift, b_lift
+  }
+
+  #" Precision of Model A versus Model B in the ten sports with the most evaluation entries.
+  # bar_chart
+  public view: models_by_sport is {
+    group_by: sport
+    aggregate: n_entries, a_precision, b_precision
+    order_by: n_entries desc
+    limit: 10
+  }
+}

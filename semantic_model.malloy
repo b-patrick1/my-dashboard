@@ -1,0 +1,157 @@
+##! experimental.givens
+
+// Preserved from semantic_model.malloynb with table path updated to docs/my_data.parquet
+
+source: olympians_raw is duckdb.table('docs/my_data_scored.parquet')
+
+source: olympians_v1 is duckdb.table('docs/my_data_scored.parquet') extend {
+  measure:
+    athlete_count is count(id)
+    medals is count() { where: medal != 'NA' }
+    gold_medals is count() { where: medal = 'Gold' }
+    silver_medals is count() { where: medal = 'Silver' }
+    bronze_medals is count() { where: medal = 'Bronze' }
+    # percent
+    gold_percentage is (gold_medals / medals)
+}
+
+source: olympians_v2 is duckdb.table('docs/my_data_scored.parquet') extend {
+  rename:
+    athlete_name is _name
+    game_year is _year
+    olympic_event is _event
+    country_code is noc
+  measure:
+    athlete_count is count(id)
+    medals is count() { where: medal != 'NA' }
+    gold_medals is count() { where: medal = 'Gold' }
+    silver_medals is count() { where: medal = 'Silver' }
+    bronze_medals is count() { where: medal = 'Bronze' }
+    # percent
+    gold_percentage is (gold_medals / medals)
+  dimension:
+    // boolean expressions
+    is_medalist is medal != 'NA'
+    is_gold is medal = 'Gold'
+
+    // combined text column: one unique key per athlete, event, and games
+    row_key is concat(id::string, '-', olympic_event, '-', games)
+
+    // bucket made with pick
+    medal_status is pick 'Medalist' when medal != 'NA' else 'No medal'
+}
+
+source: olympians_v3 is olympians_v2 extend {
+  # bar_chart
+  view: by_sport is {
+    group_by: sport
+    aggregate: athlete_count
+    order_by: athlete_count desc
+    limit: 10
+  }
+
+  # line_chart
+  view: by_year is {
+    group_by: game_year
+    aggregate: medals
+    order_by: game_year asc
+  }
+
+  # bar_chart
+  view: top_athletes is {
+    group_by: athlete_name
+    aggregate: medals
+    order_by: medals desc
+    limit: 10
+  }
+
+  view: medal_distribution is {
+    group_by: medal_status
+    aggregate: athlete_count
+  }
+}
+
+source: olympians_v4 is olympians_v3 extend {
+  # dashboard
+  view: nested_view is {
+    group_by: team
+    aggregate: athlete_count, medals
+    nest: by_sport, by_year, top_athletes
+  }
+}
+
+source: olympians_v5 is olympians_v4 extend {
+  measure:
+    # percent
+    share_of_medals is medals / all(medals)
+}
+
+#" One row per Olympic athlete's result in an event from Athens 1896 to Rio 2016 (271,116 rows).
+source: olympians_v6 is olympians_v5 extend {
+  measure:
+    men_medals is medals { where: sex = 'M' }
+    women_medals is medals { where: sex = 'F' }
+    # percent
+    women_share is women_medals / medals
+}
+
+// Added dashboard menu givens and suggest queries
+given:
+  # label="Team" control=select suggest { query=team_suggest dimension=team }
+  TEAM :: filter<string> is f''
+
+  # label="Sport" control=select suggest { query=sport_suggest dimension=sport }
+  SPORT :: filter<string> is f''
+
+  # label="Season" control=multiselect suggest { query=season_suggest dimension=season }
+  SEASON :: filter<string> is f''
+
+  # label="Sex" control=select suggest { query=sex_suggest dimension=sex }
+  SEX :: filter<string> is f''
+
+  # label="Game Year" range_min=1896 range_max=2016
+  GAME_YEAR :: filter<number> is f'[1896 to 2016]'
+
+query: team_suggest is olympians_v6 -> {
+  where:
+    sport ~ $SPORT,
+    season ~ $SEASON,
+    sex ~ $SEX,
+    game_year ~ $GAME_YEAR
+  group_by: team
+  order_by: team asc
+  limit: 2000
+}
+
+query: sport_suggest is olympians_v6 -> {
+  where:
+    team ~ $TEAM,
+    season ~ $SEASON,
+    sex ~ $SEX,
+    game_year ~ $GAME_YEAR
+  group_by: sport
+  order_by: sport asc
+  limit: 200
+}
+
+query: season_suggest is olympians_v6 -> {
+  where:
+    team ~ $TEAM,
+    sport ~ $SPORT,
+    sex ~ $SEX,
+    game_year ~ $GAME_YEAR
+  group_by: season
+  order_by: season asc
+  limit: 10
+}
+
+query: sex_suggest is olympians_v6 -> {
+  where:
+    team ~ $TEAM,
+    sport ~ $SPORT,
+    season ~ $SEASON,
+    game_year ~ $GAME_YEAR
+  group_by: sex
+  order_by: sex asc
+  limit: 10
+}
