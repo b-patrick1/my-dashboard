@@ -3,7 +3,7 @@ import "../semantic_model.malloy"
 
 #" Olympic medals, sport medal shares, gold-heavy sports, trends by year, top sports, and top athletes.
 # artifact { title="Olympics Medals Dashboard" } dashboard { columns=6 }
-query: olympics is olympians_v6 -> {
+query: olympics is olympians -> {
   where:
     team ~ $TEAM,
     sport ~ $SPORT,

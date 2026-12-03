@@ -1,6 +1,6 @@
 ##" Olympic athlete results from Athens 1896 to Rio 2016 (271,116 rows).
 import {
-  olympians_v6,
+  olympians,
   TEAM,
   SPORT,
   SEASON,
@@ -13,7 +13,7 @@ import {
 } from "semantic_model.malloy"
 
 export {
-  olympians_v6,
+  olympians,
   TEAM,
   SPORT,
   SEASON,
