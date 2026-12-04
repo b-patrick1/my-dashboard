@@ -6,6 +6,10 @@
 // path is relative to this notebook; change it if your notebook is not next to the docs folder
 source: olympians_table is duckdb.table('docs/my_data_scored.parquet')
 
+given:
+  # label="Model B Threshold" range_min=0.05 range_max=0.60
+  B_THRESHOLD :: number is 0.25
+
 #" Raw Olympics table with the cryptic column names renamed.
 source: olympians_clean is olympians_table extend {
   rename:
@@ -19,7 +23,7 @@ source: olympians_clean is olympians_table extend {
 #(agent) Always query the olympians source. Never define a new source on the parquet file, never redefine won_medal, and never use pred_a, pred_b, score_b or is_test directly; use the a_ and b_ measures and is_evaluation_game instead.
 #(agent) One row is one athlete's result in one event, so team events produce one row per team member. Counts are entries, not medals awarded to nations.
 #(agent) Medalist means Gold, Silver or Bronze. No medal is stored as the text 'NA' (never null). Always use medals, is_medalist or medal_status; never compare the medal column yourself.
-#(agent) Model A flags entries in the 10 sports with the highest medal rate before 2000. Model B flags entries whose team-by-sport medal score is 0.25 or higher. Both were built only from Games before 2000.
+#(agent) Model A flags entries in the 10 sports with the highest medal rate before 2000. Model B flags entries whose team-by-sport medal score is at or above $B_THRESHOLD (default 0.25). Both were built only from Games before 2000.
 #(agent) For model questions use the a_ and b_ measures (precision, recall, lift). They already limit to Games from 2000 on; never compute your own accuracy, precision or recall.
 source: olympians is olympians_clean include {
   public: *
@@ -37,8 +41,8 @@ source: olympians is olympians_clean include {
   public dimension: is_evaluation_game is is_test = 1
   #" True when Model A flags the entry: its sport is one of the 10 sports with the highest medal rate before 2000.
   public dimension: flag_a is pred_a = 1
-  #" True when Model B flags the entry: its team-by-sport medal score is 0.25 or higher.
-  public dimension: flag_b is score_b >= 0.25
+  #" True when Model B flags the entry: its team-by-sport medal score is at or above $B_THRESHOLD (default 0.25).
+  public dimension: flag_b is score_b >= $B_THRESHOLD
 
   // ---------- general measures (all Games) ----------
   #" Number of athlete-event entries (rows); one athlete can appear in several events.
@@ -89,7 +93,7 @@ source: olympians is olympians_clean include {
   # number="0.00"
   public measure: a_lift is a_precision / medal_rate
 
-  #" Evaluation entries flagged by Model B (team-by-sport medal score at or above 0.25).
+  #" Evaluation entries flagged by Model B (team-by-sport medal score at or above $B_THRESHOLD).
   public measure: b_flagged is count() { where: is_evaluation_game and flag_b }
   #" Flagged by Model B and actually won a medal.
   public measure: b_hits is count() { where: is_evaluation_game and flag_b and is_medalist }
@@ -109,6 +113,9 @@ source: olympians is olympians_clean include {
   #" Model B recall minus Model A recall (positive means B catches more medalists); blank if either is blank.
   # percent
   public measure: recall_gap is b_recall - a_recall
+  #" Model B lift minus Model A lift (positive means B beats guessing by a wider margin); blank if either is blank.
+  # number="0.00"
+  public measure: lift_gap is b_lift - a_lift
 
   // ---------- views ----------
   #" Ten sports with the most entries.
@@ -174,6 +181,12 @@ given:
   # label="Game Year" range_min=1896 range_max=2016
   GAME_YEAR :: filter<number> is f'[1896 to 2016]'
 
+  # label="Team" control=select suggest { query=eval_team_suggest dimension=team }
+  EVAL_TEAM :: filter<string> is f''
+
+  # label="Game Year" range_min=2000 range_max=2016
+  EVAL_GAME_YEAR :: filter<number> is f'[2000 to 2016]'
+
 query: team_suggest is olympians -> {
   where:
     sport ~ $SPORT,
@@ -216,4 +229,13 @@ query: sex_suggest is olympians -> {
   group_by: sex
   order_by: sex asc
   limit: 10
+}
+
+query: eval_team_suggest is olympians -> {
+  where:
+    is_evaluation_game,
+    game_year ~ $EVAL_GAME_YEAR
+  group_by: team
+  order_by: team asc
+  limit: 2000
 }

@@ -6,10 +6,14 @@ import {
   SEASON,
   SEX,
   GAME_YEAR,
+  B_THRESHOLD,
+  EVAL_TEAM,
+  EVAL_GAME_YEAR,
   team_suggest,
   sport_suggest,
   season_suggest,
-  sex_suggest
+  sex_suggest,
+  eval_team_suggest
 } from "semantic_model.malloy"
 
 export {
@@ -19,8 +23,12 @@ export {
   SEASON,
   SEX,
   GAME_YEAR,
+  B_THRESHOLD,
+  EVAL_TEAM,
+  EVAL_GAME_YEAR,
   team_suggest,
   sport_suggest,
   season_suggest,
-  sex_suggest
+  sex_suggest,
+  eval_team_suggest
 }

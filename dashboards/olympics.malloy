@@ -1,52 +1,51 @@
+##! experimental.access_modifiers
 ##! experimental.givens
-import "../semantic_model.malloy"
+import "../index.malloy"
 
-#" Olympic medals, sport medal shares, gold-heavy sports, trends by year, top sports, and top athletes.
-# artifact { title="Olympics Medals Dashboard" } dashboard { columns=6 }
+#" Coach decision view comparing Model A and Model B across 2000–2016 evaluation Games.
+# artifact { title="Model Evaluation Dashboard" }
 query: olympics is olympians -> {
   where:
-    team ~ $TEAM,
-    sport ~ $SPORT,
-    season ~ $SEASON,
-    sex ~ $SEX,
-    game_year ~ $GAME_YEAR
-  # colspan=2
-  aggregate: gold_medals, silver_medals, bronze_medals, gold_percentage
-  # colspan=3
-  nest:
-    # break
-    # bar_chart { x=sport y=share_of_medals }
-    sport_share_of_medals is {
-      group_by: sport
-      aggregate:
-        # percent
-        share_of_medals
-        medals
-      having: medals > 0
-      order_by: share_of_medals desc
-      limit: 15
-    }
-    # bar_chart { x=sport y=gold_percentage }
-    most_gold_heavy_sports is {
-      group_by: sport
-      aggregate: gold_percentage, medals, gold_medals
-      having: medals >= 50
-      order_by: gold_percentage desc, medals desc
-      limit: 15
-    }
-    # line_chart { x=game_year y=medals }
-    medals_by_year is by_year
-    # line_chart { x=game_year y=['men_medals', 'women_medals'] }
-    medals_by_sex_over_time is {
-      group_by: game_year
-      aggregate: men_medals, women_medals
-      having: medals > 0
-      order_by: game_year asc
-    }
-    # bar_chart { x=sport y=athlete_count }
-    athletes_by_sport is by_sport
-    # bar_chart { x=athlete_name y=medals }
-    top_athletes_by_medals is top_athletes + { having: medals > 0 }
-    # colspan=6
-    medal_distribution
+    team ~ $EVAL_TEAM,
+    game_year ~ $EVAL_GAME_YEAR
+  aggregate:
+    n_entries
+    medal_rate
+    a_precision
+    b_precision
+    precision_gap
+    a_recall
+    b_recall
+    recall_gap
+    a_lift
+    b_lift
+    lift_gap
+}
+
+query: by_sport_eval is olympians -> {
+  where:
+    team ~ $EVAL_TEAM,
+    game_year ~ $EVAL_GAME_YEAR
+  group_by: sport
+  aggregate:
+    n_entries
+    a_precision
+    b_precision
+    precision_gap
+  order_by: n_entries desc
+  limit: 10
+}
+
+query: by_year_eval is olympians -> {
+  where:
+    is_evaluation_game,
+    team ~ $EVAL_TEAM,
+    game_year ~ $EVAL_GAME_YEAR
+  group_by: game_year
+  aggregate:
+    n_entries
+    a_precision
+    b_precision
+    precision_gap
+  order_by: game_year asc
 }
