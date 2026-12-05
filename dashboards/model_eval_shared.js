@@ -2,10 +2,87 @@ import React, { useEffect, useState } from "react";
 import { Controls, Range, Select, useGiven } from "@malloyyo/dashboard";
 
 export const ACTION_TITLE =
-  "Model B beats Model A in Rowing & Football and covers 7 more top sports, though precision varies sharply";
+  "Model B beats Model A where both flag entries and is the only rule flagging entries in the other top sports";
 
 export const SUBTITLE =
   "Precision (% of flagged evaluation entries winning a medal) across the 10 largest sports in Games 2000–2016, ordered by sample size n. Missing bars indicate 0 entries flagged.";
+
+export const MODEL_A_SUBTITLE_NOTE =
+  "Model A flags only its ten preselected sports (highest pre-2000 medal rate), so gray bars appear only where it flags entries.";
+
+function pluralizeTopSports(count) {
+  return count === 1 ? "top sport" : "top sports";
+}
+
+function pluralizeOtherSports(count) {
+  return count === 1 ? "other top sport" : "others";
+}
+
+/**
+ * Compute the sport-comparison action title directly from query result rows.
+ */
+export function buildSportEvalTitle(rows, loading = false) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return loading
+      ? "Evaluating Model A vs. Model B across top sports…"
+      : "No top sports match the selected evaluation filters";
+  }
+
+  const both = rows.filter((r) => r.a_precision != null && r.b_precision != null);
+  const bWins = both.filter((r) => Number(r.b_precision) > Number(r.a_precision));
+  const ties = both.filter((r) => Number(r.b_precision) === Number(r.a_precision));
+  const onlyB = rows.filter((r) => r.a_precision == null && r.b_precision != null);
+  const onlyBZero = onlyB.filter((r) => Number(r.b_precision) === 0);
+  const onlyBPositive = onlyB.length - onlyBZero.length;
+  const onlyA = rows.filter((r) => r.a_precision != null && r.b_precision == null);
+
+  const zeroNote =
+    onlyBZero.length > 0
+      ? ` (${onlyBPositive} above 0%, ${onlyBZero.length} at 0.0%)`
+      : "";
+
+  if (both.length === 0) {
+    if (onlyB.length > 0) {
+      return `Model B is the only rule flagging entries in ${onlyB.length} ${pluralizeOtherSports(onlyB.length)}${zeroNote} (no top sport has both rules flagging)`;
+    }
+    if (onlyA.length > 0) {
+      return `Model A is the only rule flagging entries in ${onlyA.length} ${pluralizeOtherSports(onlyA.length)}`;
+    }
+    return "Neither rule flags entries in any of these top sports";
+  }
+
+  let bothClause;
+  let modelBIsSubject = true;
+  if (bWins.length === both.length) {
+    bothClause =
+      both.length === 1
+        ? "Model B beats Model A in the 1 top sport where both flag entries"
+        : `Model B beats Model A in all ${both.length} top sports where both flag entries`;
+  } else if (bWins.length > 0) {
+    bothClause = `Model B beats Model A in ${bWins.length} of ${both.length} ${pluralizeTopSports(both.length)} where both flag entries`;
+  } else if (ties.length === both.length) {
+    bothClause =
+      both.length === 1
+        ? "Model B ties Model A in the 1 top sport where both flag entries"
+        : `Model B ties Model A in all ${both.length} top sports where both flag entries`;
+  } else {
+    modelBIsSubject = false;
+    bothClause = `Model A leads Model B in ${both.length} ${pluralizeTopSports(both.length)} where both flag entries`;
+  }
+
+  if (onlyB.length > 0) {
+    const connector = modelBIsSubject
+      ? " and is the only rule flagging entries in "
+      : ", while Model B is the only rule flagging entries in ";
+    return `${bothClause}${connector}${onlyB.length} ${pluralizeOtherSports(onlyB.length)}${zeroNote}`;
+  }
+
+  if (onlyA.length > 0) {
+    return `${bothClause}, while Model A is the only rule flagging entries in ${onlyA.length} ${pluralizeOtherSports(onlyA.length)}`;
+  }
+
+  return bothClause;
+}
 
 export const COLORS = {
   modelA: "#9ca3af",
@@ -163,7 +240,7 @@ export function PageTabs({ active }) {
   );
 }
 
-export function EvalDashboardLayout({ children }) {
+export function EvalDashboardLayout({ title = ACTION_TITLE, subtitle = SUBTITLE, subtitleNote = MODEL_A_SUBTITLE_NOTE, children }) {
   return React.createElement(
     "div",
     {
@@ -177,13 +254,20 @@ export function EvalDashboardLayout({ children }) {
     React.createElement(
       "h1",
       { style: { fontSize: 20, margin: "0 0 6px", lineHeight: 1.3 } },
-      ACTION_TITLE,
+      title,
     ),
     React.createElement(
       "p",
-      { style: { margin: "0 0 16px", fontSize: 13, color: "var(--dash-muted, #6b7280)" } },
-      SUBTITLE,
+      { style: { margin: subtitleNote ? "0 0 4px" : "0 0 16px", fontSize: 13, color: "var(--dash-muted, #6b7280)" } },
+      subtitle,
     ),
+    subtitleNote
+      ? React.createElement(
+          "p",
+          { style: { margin: "0 0 16px", fontSize: 13, color: "var(--dash-muted, #6b7280)" } },
+          subtitleNote,
+        )
+      : null,
     React.createElement(
       Controls,
       null,

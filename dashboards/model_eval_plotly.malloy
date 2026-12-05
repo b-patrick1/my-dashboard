@@ -3,7 +3,7 @@
 import "../index.malloy"
 
 #" Top 10 sports by evaluation entries comparing Model A and Model B precision (2000–2016).
-# artifact { title="Model B beats Model A in Rowing & Football and covers 7 more top sports, though precision varies sharply" }
+# artifact { title="Model B beats Model A where both flag entries and is the only rule flagging entries in the other top sports" }
 query: model_eval is olympians -> {
   where:
     team ~ $EVAL_TEAM,

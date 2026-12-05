@@ -1,0 +1,19 @@
+##! experimental.access_modifiers
+##! experimental.givens
+import "../index.malloy"
+
+#" Top 10 sports by evaluation entries comparing Model A and Model B precision (2000–2016) — plain React.
+# artifact { title="Model B beats Model A where both flag entries and is the only rule flagging entries in the other top sports" }
+query: model_eval is olympians -> {
+  where:
+    team ~ $EVAL_TEAM,
+    game_year ~ $EVAL_GAME_YEAR
+  group_by: sport
+  aggregate:
+    n_entries
+    a_precision
+    b_precision
+    precision_gap
+  order_by: n_entries desc
+  limit: 10
+}

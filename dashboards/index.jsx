@@ -4,7 +4,6 @@ export default function Landing({ dashboards }) {
   const list = dashboards ?? (typeof window !== "undefined" ? window.__DASHBOARDS__ : []) ?? [];
   const primaryNames = new Set(["olympics", "olympics_history"]);
   const primary = list.filter((d) => primaryNames.has(d.name));
-  const comparisons = list.filter((d) => !primaryNames.has(d.name));
 
   return (
     <div
@@ -50,37 +49,6 @@ export default function Landing({ dashboards }) {
           </a>
         ))}
       </div>
-
-      {comparisons.length > 0 && (
-        <div>
-          <h2 style={{ fontSize: 14, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".04em", color: "var(--dash-muted, #6b7280)", margin: "0 0 10px" }}>
-            Sport Precision Breakdown (Plotly)
-          </h2>
-          <div style={{ display: "grid", gap: 8 }}>
-            {comparisons.map((d) => (
-              <a
-                key={d.name}
-                href={d.href}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "12px 16px",
-                  borderRadius: 8,
-                  border: "1px solid var(--dash-border, #e5e7eb)",
-                  background: "var(--dash-panel-bg, #fff)",
-                  textDecoration: "none",
-                  color: "inherit",
-                }}
-              >
-                <span style={{ fontWeight: 500, fontSize: 14 }}>{d.name}</span>
-                <span style={{ fontSize: 12, color: "var(--dash-muted, #6b7280)" }}>{d.title}</span>
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

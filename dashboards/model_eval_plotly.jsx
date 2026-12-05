@@ -4,6 +4,7 @@ import { useQuery } from "@malloyyo/dashboard";
 import {
   COLORS,
   EvalDashboardLayout,
+  buildSportEvalTitle,
   formatGapPp,
   formatNumber,
   formatPct,
@@ -122,9 +123,10 @@ function PlotlyBarChart({ rows, loading }) {
 
 export default function Dashboard({ givens }) {
   const { rows, loading, error } = useQuery({ query: "model_eval", givens });
+  const title = buildSportEvalTitle(rows, loading);
 
   return (
-    <EvalDashboardLayout>
+    <EvalDashboardLayout title={title}>
       {error ? (
         <pre style={{ color: "crimson", whiteSpace: "pre-wrap", margin: 0 }}>{error}</pre>
       ) : (

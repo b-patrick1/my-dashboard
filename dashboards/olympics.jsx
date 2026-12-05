@@ -3,9 +3,11 @@ import Plotly from "plotly.js-dist-min";
 import { Controls, Range, Select, useQuery } from "@malloyyo/dashboard";
 import {
   COLORS,
+  MODEL_A_SUBTITLE_NOTE,
   PageTabs,
   SMALL_N_THRESHOLD,
   ThresholdSlider,
+  buildSportEvalTitle,
   formatGapPp,
   formatNumber,
   formatPct,
@@ -152,7 +154,7 @@ function KpiScorecard({ row, loading }) {
   );
 }
 
-function PlotlyCard({ title, subtitle, rows, loading, error, buildFigure, height = 430 }) {
+function PlotlyCard({ title, subtitle, subtitleNote, rows, loading, error, buildFigure, height = 430 }) {
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -182,7 +184,10 @@ function PlotlyCard({ title, subtitle, rows, loading, error, buildFigure, height
       }}
     >
       <h2 style={{ fontSize: 16, fontWeight: 650, margin: "0 0 4px", lineHeight: 1.3 }}>{title}</h2>
-      <p style={{ fontSize: 12, color: "var(--dash-muted, #6b7280)", margin: "0 0 12px" }}>{subtitle}</p>
+      <p style={{ fontSize: 12, color: "var(--dash-muted, #6b7280)", margin: subtitleNote ? "0 0 4px" : "0 0 12px" }}>{subtitle}</p>
+      {subtitleNote ? (
+        <p style={{ fontSize: 12, color: "var(--dash-muted, #6b7280)", margin: "0 0 12px" }}>{subtitleNote}</p>
+      ) : null}
       {error ? (
         <pre style={{ color: "crimson", whiteSpace: "pre-wrap", margin: 0 }}>{error}</pre>
       ) : !rows.length && !loading ? (
@@ -398,8 +403,9 @@ export default function Dashboard({ givens }) {
         }}
       >
         <PlotlyCard
-          title="Model B beats Model A in Rowing & Football and covers 7 more top sports, though precision varies sharply"
+          title={buildSportEvalTitle(bySport.rows, bySport.loading)}
           subtitle="Top 10 sports by evaluation sample size n (missing bars mean 0 entries flagged in that sport)."
+          subtitleNote={MODEL_A_SUBTITLE_NOTE}
           rows={bySport.rows}
           loading={bySport.loading}
           error={bySport.error}
